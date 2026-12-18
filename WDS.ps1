@@ -1118,15 +1118,13 @@ function Add-WdModuleReadiness {
     New-WdResult -Module $Module -CheckId "MODULE_PREREQUISITES" -Status "WARN" -Source "module preflight" -Evidence ($evidenceLines -join "`n") -Interpretation "Alguns pré-requisitos estão indisponíveis. As verificações independentes serão tentadas e as indisponíveis serão identificadas." -Recommendation "Não instale componentes apenas para este diagnóstico. Analise as verificações não executadas e os erros de coleta."
 }
 
-# Starts an allowed process, captures output/error, applies a time limit, and does not alter its arguments.
+# Starts an allowed process, drains complete output/error streams, applies a time limit, and does not alter its arguments.
 function Invoke-WdProcess {
     param(
         [string]$FilePath,
         [string]$Arguments,
         [int]$TimeoutSeconds = 60
     )
-    $stdout = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
-    $stderr = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
     $result = @{
         ExitCode = $null
         StdOut = ""
@@ -1139,8 +1137,8 @@ function Invoke-WdProcess {
         return $result
     }
     $process = $null
-    $outEvent = $null
-    $errEvent = $null
+    $stdoutTask = $null
+    $stderrTask = $null
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $FilePath
@@ -1155,16 +1153,10 @@ function Invoke-WdProcess {
         }
         $process = New-Object System.Diagnostics.Process
         $process.StartInfo = $psi
-        $process.EnableRaisingEvents = $true
-        $outEvent = Register-ObjectEvent -InputObject $process -EventName OutputDataReceived -MessageData $stdout -Action {
-            if ($null -ne $EventArgs.Data) { [void]$Event.MessageData.Add([string]$EventArgs.Data) }
-        }
-        $errEvent = Register-ObjectEvent -InputObject $process -EventName ErrorDataReceived -MessageData $stderr -Action {
-            if ($null -ne $EventArgs.Data) { [void]$Event.MessageData.Add([string]$EventArgs.Data) }
-        }
         [void]$process.Start()
-        $process.BeginOutputReadLine()
-        $process.BeginErrorReadLine()
+        # Read both streams concurrently. Process events can otherwise miss trailing summary lines.
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
         $finished = $process.WaitForExit($TimeoutSeconds * 1000)
         if (-not $finished) {
             $result.TimedOut = $true
@@ -1174,23 +1166,19 @@ function Invoke-WdProcess {
         else {
             $process.WaitForExit() | Out-Null
         }
-        Start-Sleep -Milliseconds 200
         try { $result.ExitCode = $process.ExitCode } catch { }
-        $result.StdOut = ($stdout -join "`n")
-        $result.StdErr = ($stderr -join "`n")
+        $stdoutCompleted = $stdoutTask.Wait(5000)
+        $stderrCompleted = $stderrTask.Wait(5000)
+        if ($stdoutCompleted) { $result.StdOut = [string]$stdoutTask.Result }
+        if ($stderrCompleted) { $result.StdErr = [string]$stderrTask.Result }
+        if ((-not $stdoutCompleted -or -not $stderrCompleted) -and -not $result.Error) {
+            $result.Error = "The command output could not be collected completely."
+        }
     }
     catch {
         $result.Error = $_.Exception.Message
     }
     finally {
-        if ($outEvent) {
-            Unregister-Event -SourceIdentifier $outEvent.Name -ErrorAction SilentlyContinue
-            Remove-Job -Id $outEvent.Id -Force -ErrorAction SilentlyContinue
-        }
-        if ($errEvent) {
-            Unregister-Event -SourceIdentifier $errEvent.Name -ErrorAction SilentlyContinue
-            Remove-Job -Id $errEvent.Id -Force -ErrorAction SilentlyContinue
-        }
         if ($process) { $process.Dispose() }
     }
     return $result
@@ -1233,12 +1221,14 @@ function Invoke-WdPing {
     }
     $timeout = ($Count * 2) + 10
     $proc = Invoke-WdProcess -FilePath $ping -Arguments ("-n {0} -w 1000 {1}" -f $Count, $Target) -TimeoutSeconds $timeout
-    $text = Limit-WdText (($proc.StdOut + "`n" + $proc.StdErr)) 800
+    # Parse complete native output first: the loss and average summary is emitted after replies.
+    $rawText = $proc.StdOut + "`n" + $proc.StdErr
+    $text = Limit-WdText $rawText 800
     $payload.Error = $proc.Error
     $payload.TimedOut = [bool]$proc.TimedOut
     $payload.Text = $text
-    $payload.Loss = Get-WdPingLossPercent $text
-    $payload.Average = Get-WdPingAverageMs $text
+    $payload.Loss = Get-WdPingLossPercent $rawText
+    $payload.Average = Get-WdPingAverageMs $rawText
     return $payload
 }
 

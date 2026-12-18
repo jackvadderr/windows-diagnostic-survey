@@ -116,6 +116,8 @@ try {
     Assert-Match 'wds-report-prefix' $scriptContent 'WDS-'
     Assert-Match 'wds-entry-point' $scriptContent 'function Start-WDS'
     Assert-Match 'script-overview-comment' $scriptContent '(?m)^# Windows Diagnostic Survey \(WDS\)\r?$'
+    Assert-Match 'process-capture-drains-complete-output' $scriptContent 'ReadToEndAsync\(\)'
+    Assert-True 'process-capture-does-not-use-line-events' ($scriptContent -notmatch 'OutputDataReceived|BeginOutputReadLine')
     foreach ($functionName in @('New-WdResult','Test-WdStartupEnvironment','Invoke-SystemIntegrity','Invoke-RegistryInspector','Invoke-EventAnalyzer','Invoke-DriverInspector','Invoke-StorageInspector','Invoke-NetworkDiagnostics','Invoke-MemoryInspector','Invoke-SystemConfiguration','Start-WDS')) {
         Assert-Match "documented-$functionName" $scriptContent ("(?s)<#.*?\.SYNOPSIS.*?function\s+" + [regex]::Escape($functionName))
     }
@@ -180,6 +182,8 @@ try {
     Assert-Equal 'dns-inconclusive' (Get-WdDnsAssessment -Resolved $false -IpReachable $false -FailedCount 0) 'INCONCLUSIVE'
     Assert-Equal 'ping-loss' (Get-WdPingLossPercent 'Lost = 1 (25% loss)') 25
     Assert-Equal 'ping-average' (Get-WdPingAverageMs 'Average = 12ms') 12
+    Assert-Equal 'ping-loss-portuguese' (Get-WdPingLossPercent 'Pacotes: Enviados = 10, Recebidos = 10, Perdidos = 0 (0% de perda)') 0
+    Assert-Equal 'ping-average-portuguese' (Get-WdPingAverageMs 'Mínimo = 2ms, Máximo = 8ms, Média = 3ms') 3
 
     Assert-True 'same-ipv4-subnet' (Test-WdSameIPv4Subnet -First '192.168.10.20' -Second '192.168.10.1' -Mask '255.255.255.0')
     Assert-True 'different-ipv4-subnet' (-not (Test-WdSameIPv4Subnet -First '192.168.10.20' -Second '192.168.11.1' -Mask '255.255.255.0'))
@@ -291,11 +295,31 @@ try {
         param([string]$Module, [string]$CheckId, [string]$FileName, [string]$Arguments, [int]$TimeoutSeconds, [string]$Kind)
         New-WdResult -Module $Module -CheckId $CheckId -Status 'PASS' -Evidence "Mock $FileName $Arguments" -Interpretation 'Mock native integrity check passed.' -Recommendation 'None.' -Source 'mock' | Out-Null
     }
-    # Returns controlled ARP-like output without creating a child process.
+    # Provides long localized ping output and ARP-like output without creating a child process.
+    $script:WdsMockPingOutput = ((1..10 | ForEach-Object { "Resposta de 192.168.50.1: bytes=32 tempo=2ms TTL=64 repeticao $_ para ultrapassar o limite de exibicao" }) -join "`r`n") + "`r`n`r`nEstatísticas do Ping para 192.168.50.1:`r`n    Pacotes: Enviados = 10, Recebidos = 10, Perdidos = 0 (0% de perda),`r`nAproximar um número redondo de vezes em milissegundos:`r`n    Mínimo = 2ms, Máximo = 8ms, Média = 3ms"
     function Invoke-WdProcess {
         param([string]$FilePath, [string]$Arguments, [int]$TimeoutSeconds = 60)
+        if ($FilePath -match '(?i)ping\.exe$') {
+            return @{ StdOut = $script:WdsMockPingOutput; StdErr = ''; ExitCode = 0; TimedOut = $false; Error = $null }
+        }
         return @{ StdOut = '192.168.50.1 aa-bb-cc-dd-ee-ff dynamic'; StdErr = ''; ExitCode = 0; TimedOut = $false; Error = $null }
     }
+    # Verifies that a truncated display still uses final ping statistics for the diagnostic status.
+    $longPing = Invoke-WdPing -Target '192.168.50.1' -Count 10
+    Assert-Equal 'long-ping-loss-is-read-after-display-limit' $longPing.Loss 0
+    Assert-Equal 'long-ping-average-is-read-after-display-limit' $longPing.Average 3
+    Assert-True 'long-ping-display-is-limited' ($longPing.Text -match '\[truncated\]')
+    Reset-WdRun
+    Add-WdPingResult -Module 'Network Diagnostics' -CheckId 'NET_STABILITY' -Target '192.168.50.1' -Count 10 -Purpose 'test stability' | Out-Null
+    Assert-ResultStatus 'long-ping-stability-is-approved' 'Network Diagnostics' 'NET_STABILITY' 'PASS'
+    $script:WdsMockPingOutput = ((1..10 | ForEach-Object { "Reply from 192.168.50.1: bytes=32 time=4ms TTL=64 reply $_ added to exceed the display limit" }) -join "`r`n") + "`r`n`r`nPing statistics for 192.168.50.1:`r`n    Packets: Sent = 10, Received = 10, Lost = 0 (0% loss),`r`nApproximate round trip times in milli-seconds:`r`n    Minimum = 2ms, Maximum = 8ms, Average = 4ms"
+    $longEnglishPing = Invoke-WdPing -Target '192.168.50.1' -Count 10
+    Assert-Equal 'long-english-ping-loss-is-read-after-display-limit' $longEnglishPing.Loss 0
+    Assert-Equal 'long-english-ping-average-is-read-after-display-limit' $longEnglishPing.Average 4
+    Assert-True 'long-english-ping-display-is-limited' ($longEnglishPing.Text -match '\[truncated\]')
+    Reset-WdRun
+    Add-WdPingResult -Module 'Network Diagnostics' -CheckId 'NET_STABILITY' -Target '192.168.50.1' -Count 10 -Purpose 'test stability' | Out-Null
+    Assert-ResultStatus 'long-english-ping-stability-is-approved' 'Network Diagnostics' 'NET_STABILITY' 'PASS'
     # Returns a successful, zero-loss ping result without sending ICMP traffic.
     function Invoke-WdPing {
         param([string]$Target, [int]$Count = 4)
