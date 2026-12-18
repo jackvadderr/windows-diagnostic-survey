@@ -118,6 +118,7 @@ try {
     Assert-Match 'script-overview-comment' $scriptContent '(?m)^# Windows Diagnostic Survey \(WDS\)\r?$'
     Assert-Match 'process-capture-drains-complete-output' $scriptContent 'ReadToEndAsync\(\)'
     Assert-True 'process-capture-does-not-use-line-events' ($scriptContent -notmatch 'OutputDataReceived|BeginOutputReadLine')
+    Assert-Match 'process-capture-uses-oem-encoding' $scriptContent 'OEMCodePage'
     foreach ($functionName in @('New-WdResult','Test-WdStartupEnvironment','Invoke-SystemIntegrity','Invoke-RegistryInspector','Invoke-EventAnalyzer','Invoke-DriverInspector','Invoke-StorageInspector','Invoke-NetworkDiagnostics','Invoke-MemoryInspector','Invoke-SystemConfiguration','Start-WDS')) {
         Assert-Match "documented-$functionName" $scriptContent ("(?s)<#.*?\.SYNOPSIS.*?function\s+" + [regex]::Escape($functionName))
     }
@@ -184,6 +185,10 @@ try {
     Assert-Equal 'ping-average' (Get-WdPingAverageMs 'Average = 12ms') 12
     Assert-Equal 'ping-loss-portuguese' (Get-WdPingLossPercent 'Pacotes: Enviados = 10, Recebidos = 10, Perdidos = 0 (0% de perda)') 0
     Assert-Equal 'ping-average-portuguese' (Get-WdPingAverageMs 'Mínimo = 2ms, Máximo = 8ms, Média = 3ms') 3
+    # CP850 bytes captured from localized Windows native-tool output must preserve each accent.
+    $oemPortugueseBytes = [byte[]](0x45,0x6E,0x64,0x65,0x72,0x65,0x87,0x6F,0x20,0x66,0xA1,0x73,0x69,0x63,0x6F,0x20,0x64,0x69,0x6E,0x83,0x6D,0x69,0x63,0x6F,0x20,0x65,0x73,0x74,0xA0,0x74,0x69,0x63,0x6F)
+    $oemPortuguese = [System.Text.Encoding]::GetEncoding(850)
+    Assert-Equal 'oem-portuguese-character-bytes-are-decoded-correctly' ($oemPortuguese.GetString($oemPortugueseBytes)) 'Endereço físico dinâmico estático'
 
     Assert-True 'same-ipv4-subnet' (Test-WdSameIPv4Subnet -First '192.168.10.20' -Second '192.168.10.1' -Mask '255.255.255.0')
     Assert-True 'different-ipv4-subnet' (-not (Test-WdSameIPv4Subnet -First '192.168.10.20' -Second '192.168.11.1' -Mask '255.255.255.0'))

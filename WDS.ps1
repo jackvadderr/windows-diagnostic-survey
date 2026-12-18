@@ -1148,8 +1148,15 @@ function Invoke-WdProcess {
         $psi.RedirectStandardError = $true
         $psi.CreateNoWindow = $true
         if ($psi.PSObject.Properties["StandardOutputEncoding"]) {
-            $psi.StandardOutputEncoding = [System.Text.Encoding]::Default
-            $psi.StandardErrorEncoding = [System.Text.Encoding]::Default
+            # Built-in console tools write localized text in the Windows OEM code page, not ANSI.
+            try {
+                $nativeConsoleEncoding = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+            }
+            catch {
+                $nativeConsoleEncoding = [System.Text.Encoding]::Default
+            }
+            $psi.StandardOutputEncoding = $nativeConsoleEncoding
+            $psi.StandardErrorEncoding = $nativeConsoleEncoding
         }
         $process = New-Object System.Diagnostics.Process
         $process.StartInfo = $psi
