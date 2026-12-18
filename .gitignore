@@ -1,0 +1,14 @@
+# Generated diagnostic reports
+reports/
+
+# Temporary files
+*.tmp
+*.bak
+
+# IDE settings
+.vscode/
+.idea/
+
+# Windows files
+Thumbs.db
+desktop.ini
