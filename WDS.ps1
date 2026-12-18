@@ -1,33 +1,19 @@
-﻿<#
-.SYNOPSIS
-    Runs Windows Diagnostic Survey (WDS), an interactive and non-destructive Windows diagnostic tool.
-
-.DESCRIPTION
-    WDS verifies the environment before showing the menu and runs independent modules for system
-    integrity, Registry, events, devices, storage, network, memory, and system configuration.
-    Each check records evidence, interpretation, impact, and a recommendation; prerequisites are
-    recorded separately and never count as approval.
-
-    The script does not apply repairs, alter the Registry, or change network configuration. The
-    only native processes it can start are sfc.exe, DISM.exe, ping.exe, arp.exe, and mdsched.exe
-    after explicit confirmation. Memory diagnostics may offer a restart through the Windows dialog;
-    the decision always remains with the user.
-
-.EXAMPLE
-    .\WDS.ps1
-
-    Starts the WDS interactive interface.
-
-.EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\WDS.ps1
-
-    Starts WDS in an isolated Windows PowerShell session.
-
-.NOTES
-    Compatible with Windows PowerShell 5.1 and PowerShell 7 on Windows.
-    WDS persists UTF-8 .txt reports only in the reports directory.
-    When the file is dot-sourced, its functions are available without opening the menu.
-#>
+﻿# Windows Diagnostic Survey (WDS)
+#
+# Interactive, non-destructive Windows diagnostics for system integrity, Registry, events,
+# devices, storage, network, memory, and system configuration. Every check records evidence,
+# interpretation, impact, and a recommendation; prerequisites are excluded from diagnostic counts.
+#
+# WDS never repairs the system, changes Registry or network configuration, or restarts the
+# computer. It can start only approved Windows tools: sfc.exe, DISM.exe, ping.exe, arp.exe and,
+# after explicit confirmation, mdsched.exe. Memory Diagnostic restart choices always remain with
+# the user.
+#
+# Run locally: .\WDS.ps1
+# Run in a dedicated session: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\WDS.ps1
+# Compatible with Windows PowerShell 5.1 and PowerShell 7 on Windows.
+# Persisted WDS reports are UTF-8 .txt files in the reports directory.
+# Dot-source the file to load its functions without opening the interactive menu.
 # Single-file CLI. Gathers evidence, classifies results, and exports reports on demand.
 # Presentation baseline: Windows PowerShell 5.1 / PowerShell 7.
 # Does not apply automatic repairs or alter persistent configuration.

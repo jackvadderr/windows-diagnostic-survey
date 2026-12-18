@@ -115,7 +115,7 @@ try {
     Assert-Match 'wds-brand-header' $scriptContent 'Windows Diagnostic Survey \(WDS\)'
     Assert-Match 'wds-report-prefix' $scriptContent 'WDS-'
     Assert-Match 'wds-entry-point' $scriptContent 'function Start-WDS'
-    Assert-Match 'script-comment-help' $scriptContent '(?s)\.SYNOPSIS.*?Windows Diagnostic Survey'
+    Assert-Match 'script-overview-comment' $scriptContent '(?m)^# Windows Diagnostic Survey \(WDS\)\r?$'
     foreach ($functionName in @('New-WdResult','Test-WdStartupEnvironment','Invoke-SystemIntegrity','Invoke-RegistryInspector','Invoke-EventAnalyzer','Invoke-DriverInspector','Invoke-StorageInspector','Invoke-NetworkDiagnostics','Invoke-MemoryInspector','Invoke-SystemConfiguration','Start-WDS')) {
         Assert-Match "documented-$functionName" $scriptContent ("(?s)<#.*?\.SYNOPSIS.*?function\s+" + [regex]::Escape($functionName))
     }
